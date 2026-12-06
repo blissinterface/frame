@@ -1,7 +1,3 @@
-git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
-git: error: couldn't create cache file '/tmp/xcrun_db-9Q5H2xTr' (errno=Operation not permitted)
-git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
-git: error: couldn't create cache file '/tmp/xcrun_db-aETaaaTL' (errno=Operation not permitted)
 # Frame
 
 Frame is an Android tablet smart-display launcher with an Echo Show-inspired home screen. It brings a photo backdrop, clock, weather, media controls, app shortcuts, and user-added web apps into one interface.

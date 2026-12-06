@@ -23,6 +23,10 @@ Frame is an independent project and is not affiliated with or endorsed by Amazon
 
 Frame does not implement the AirPlay protocol or include code from the AirPlay Receiver project, which is licensed under GPL-3.0. Frame is not affiliated with Apple or that project.
 
+## Download
+
+Download the latest Frame APK from [GitHub Releases](https://github.com/blissinterface/frame/releases).
+
 ## Android app source and build
 
 1. Open this project in Android Studio.

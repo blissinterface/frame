@@ -10,7 +10,6 @@ Frame is an independent project and is not affiliated with or endorsed by Amazon
 - Reads photos from the device's `Pictures/Frame/` folder after photo access is granted.
 - Optional current weather for a city entered in Settings. Weather data comes from Open-Meteo; the entered city is sent to Open-Meteo's geocoding service and forecast API.
 - Media controls for active Android media sessions, including play/pause, previous/next, seek, and system media volume. Notification access is needed to discover media sessions.
-- A configurable app grid with long-press removal.
 - User-added web app shortcuts that open in a full-screen WebView. Web app icons use the site's `/favicon.ico` when available, with an optional uploaded image.
 - Optional 12-hour clock display and a setting to show or hide the weather card.
 

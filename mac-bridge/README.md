@@ -5,7 +5,7 @@ This optional macOS menu bar app shares Apple Music or Spotify playback details 
 ## Build and run
 
 1. On your Mac, open Terminal in this folder and run `sh build.sh`.
-2. Quit any older Frame Mac helper that is already running, then open `build/Frame Now Playing.app`. Only one helper can listen on port 49780. On first use, macOS asks whether it may control Apple Music or Spotify; allow it for the player you use.
+2. Quit any older Frame Mac helper that is already running, then open `build/Frame Companion.app`. Only one helper can listen on port 49780. On first use, macOS asks whether it may control Apple Music or Spotify; allow it for the player you use.
 3. In the menu bar, copy the bridge address and pairing token.
 4. In Frame Settings, open **Mac connection** and enter both values. Keep the Mac and tablet on the same Wi-Fi network.
 5. In Frame, open the **Display** tab and connect. Frame asks the helper to create a 1920 × 1200 virtual display, then starts the authenticated stream. macOS may ask for Screen Recording permission; allow it and retry if the first start fails.

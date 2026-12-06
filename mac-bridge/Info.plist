@@ -7,7 +7,7 @@
     <key>CFBundleIdentifier</key>
     <string>com.blissinterface.frame.nowplaying</string>
     <key>CFBundleName</key>
-    <string>Frame Now Playing</string>
+    <string>Frame Companion</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -15,7 +15,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Frame Now Playing reads track details and sends playback commands to Apple Music or Spotify when you connect Frame.</string>
+    <string>Frame Companion reads track details and sends playback commands to Apple Music or Spotify when you connect Frame.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Frame shares media details and an authenticated virtual display stream with your tablet over your local network.</string>
     <key>NSScreenCaptureUsageDescription</key>

@@ -3,7 +3,7 @@ set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 ARCH="$(uname -m)"
-APP="$ROOT/build/Frame Now Playing.app"
+APP="$ROOT/build/Frame Companion.app"
 CONTENTS="$APP/Contents"
 mkdir -p "$CONTENTS/MacOS"
 cp "$ROOT/Info.plist" "$CONTENTS/Info.plist"

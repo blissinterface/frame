@@ -296,8 +296,8 @@ struct FrameNowPlayingApp: App {
     @StateObject private var model = BridgeModel()
 
     var body: some Scene {
-        MenuBarExtra("Frame Now Playing", systemImage: "music.note") {
-            Text("Frame Mac bridge")
+        MenuBarExtra("Frame Companion", systemImage: "music.note") {
+            Text("Frame Companion")
                 .font(.headline)
             Text(model.status)
                 .font(.caption)
@@ -340,7 +340,7 @@ struct FrameNowPlayingApp: App {
             Divider()
             Text("Supports Apple Music and Spotify")
                 .font(.caption2)
-            Button("Quit Frame Mac bridge") { NSApplication.shared.terminate(nil) }
+            Button("Quit Frame Companion") { NSApplication.shared.terminate(nil) }
         }
         .menuBarExtraStyle(.window)
     }

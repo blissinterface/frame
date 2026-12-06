@@ -2,8 +2,8 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-APP="$ROOT/build/Frame Now Playing.app"
-OUTPUT="$ROOT/build/Frame Now Playing.dmg"
+APP="$ROOT/build/Frame Companion.app"
+OUTPUT="$ROOT/build/Frame Companion.dmg"
 VOLUME="Frame Companion"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/frame-dmg.XXXXXX")"
 WORK_DIR="$(cd "$WORK_DIR" && pwd -P)"
@@ -25,7 +25,7 @@ if [ ! -d "$APP" ]; then
 fi
 
 mkdir -p "$STAGING" "$MOUNT" "$(dirname "$OUTPUT")"
-ditto "$APP" "$STAGING/Frame Now Playing.app"
+ditto "$APP" "$STAGING/Frame Companion.app"
 ln -s /Applications "$STAGING/Applications"
 hdiutil create -volname "$VOLUME" -srcfolder "$STAGING" -ov -format UDRW "$READ_WRITE_DMG"
 hdiutil attach -readwrite -noverify -noautoopen -mountpoint "$MOUNT" "$READ_WRITE_DMG"

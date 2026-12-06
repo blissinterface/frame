@@ -20,6 +20,7 @@ Frame is an independent project and is not affiliated with or endorsed by Amazon
 ## Roadmap
 
 - Home Assistant integration.
+- Virtual display gestures.
 
 ## Prerequisites
 

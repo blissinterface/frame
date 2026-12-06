@@ -11,13 +11,15 @@ Frame is an independent project and is not affiliated with or endorsed by Amazon
 - Optional current weather for a city entered in Settings. Weather data comes from Open-Meteo; the entered city is sent to Open-Meteo's geocoding service and forecast API.
 - Media controls for active Android media sessions, including play/pause, previous/next, seek, and system media volume. Notification access is needed to discover media sessions.
 - Optional local network companion for Apple Music and Spotify on macOS. The Mac bridge sends track details and album art to Frame and accepts playback commands while both devices are on the same Wi-Fi.
+- A Mac Display tab that receives an authenticated, hardware-decoded stream from a virtual Mac display hosted by the Frame companion.
+- Optional Mac audio volume routing and a setting to hide the Mac display tab.
 - A configurable app grid with long-press removal.
 - User-added web app shortcuts that open in a full-screen WebView. Web app icons use the site's `/favicon.ico` when available, with an optional uploaded image.
 - Optional 12-hour clock display and a setting to show or hide the weather card.
 
 ## Prerequisites
 
-- Android 7.0 (API 24) or later.
+- Android 7.0 (API 24) or later for Frame; the virtual display receiver requires Android 8.0 (API 26) or later.
 - [Pixel Weather](https://www.apkmirror.com/apk/google-inc/pixel-weather/pixel-weather-1-0-20250421-759240413-release-release/) installed to open the weather app from Frame's home weather card. The linked APKMirror page provides a Google-signed APK; choose a variant compatible with your device. This is needed only for that launch action; Frame's own current-conditions widget uses Open-Meteo. The [Google Play listing](https://play.google.com/store/apps/details?id=com.google.android.apps.weather) may offer the app on supported devices.
 - Optional: [AirPlay Receiver for Android](https://github.com/jqssun/android-airplay-server) to receive AirPlay streams. This is a separate app and is not bundled with Frame.
 
@@ -37,14 +39,14 @@ Gradle downloads the Android Gradle Plugin and library dependencies on the first
 
 ## Optional Mac Now Playing helper
 
-The companion macOS helper has its own source code and build instructions in [`mac-bridge/`](mac-bridge/README.md). It is separate from the Android app source under [`app/`](app/). It supports Apple Music and Spotify playback controls over the local network.
+The companion macOS helper has its own source code and build instructions in [`mac-bridge/`](mac-bridge/README.md). It supports Apple Music and Spotify playback controls, and can create a virtual display for Frame over the local network. macOS requires Screen Recording permission for the display stream. The virtual display uses macOS's undocumented `CGVirtualDisplay` API, which Apple can change in future system updates.
 
 ## Permissions and data
 
 - **Photos and videos:** used to find and display images in `Pictures/Frame/`. Photos remain on the device.
 - **Internet:** used to load web apps and retrieve weather conditions from Open-Meteo. The city entered for weather is sent to Open-Meteo for geocoding and forecasting. Websites opened as web apps receive their normal WebView network requests.
 - **Notification access:** used to read active media session metadata and expose playback controls. It is optional and can be granted in Android Settings.
-- **Local network:** used only when the optional Mac Now Playing bridge is configured, to read playback details and send controls to the Mac over your home network. See [`mac-bridge/README.md`](mac-bridge/README.md) for setup. Track data stays on the local network.
+- **Local network:** used when the optional Mac companion is configured, to read playback details, send controls, and stream the virtual display over your home network. The display stream uses the paired token for authentication; stream contents are not encrypted. See [`mac-bridge/README.md`](mac-bridge/README.md) for setup.
 
 Frame does not require an account or an API key.
 

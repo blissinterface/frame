@@ -10,6 +10,7 @@ final class BridgeModel: ObservableObject {
     @Published var address = ""
     @Published var token = ""
     private let authToken: String
+    @MainActor lazy var displayHost = FrameDisplayHost()
 
     private var listener: NWListener?
     private static let appleScriptLock = NSLock()
@@ -83,6 +84,23 @@ final class BridgeModel: ObservableObject {
             let response: (Int, String, String)
             if !authorized {
                 response = (401, "Unauthorized", "{\"error\":\"Pair Frame with this token\"}")
+            } else if requestLine.count >= 2 && requestLine[1] == "/display/start" {
+                Task { @MainActor [weak self] in await self?.displayHost.start() }
+                response = (202, "Accepted", "{\"status\":\"starting\"}")
+            } else if requestLine.count >= 2 && requestLine[1] == "/display/status" {
+                Task { @MainActor [weak self] in
+                    guard let self,
+                          let data = try? JSONSerialization.data(withJSONObject: self.displayHost.connectionInfo),
+                          let json = String(data: data, encoding: .utf8) else {
+                        connection.cancel()
+                        return
+                    }
+                    self.sendResponse((200, "OK", json), to: connection)
+                }
+                return
+            } else if requestLine.count >= 2 && requestLine[1] == "/display/stop" {
+                Task { @MainActor [weak self] in self?.displayHost.stop() }
+                response = (200, "OK", "{\"status\":\"stopping\"}")
             } else if requestLine.count >= 2 && requestLine[1] == "/now-playing" {
                 response = (200, "OK", Self.nowPlayingJSON())
             } else if requestLine.count >= 2 && requestLine[1] == "/artwork" {
@@ -97,9 +115,13 @@ final class BridgeModel: ObservableObject {
             } else {
                 response = (404, "Not Found", "{\"error\":\"Not found\"}")
             }
-            let payload = "HTTP/1.1 \(response.0) \(response.1)\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: \(response.2.utf8.count)\r\n\r\n\(response.2)"
-            connection.send(content: payload.data(using: .utf8), completion: .contentProcessed { _ in connection.cancel() })
+            self.sendResponse(response, to: connection)
         }
+    }
+
+    private func sendResponse(_ response: (Int, String, String), to connection: NWConnection) {
+        let payload = "HTTP/1.1 \(response.0) \(response.1)\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: \(response.2.utf8.count)\r\n\r\n\(response.2)"
+        connection.send(content: payload.data(using: .utf8), completion: .contentProcessed { _ in connection.cancel() })
     }
 
     private static func nowPlayingJSON() -> String {
@@ -297,6 +319,23 @@ struct FrameNowPlayingApp: App {
             Button("Copy token") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(model.token, forType: .string)
+            }
+            Divider()
+            Text("Virtual display")
+                .font(.headline)
+            Text(model.displayHost.status)
+                .font(.caption)
+            Text(model.displayHost.touchStatus)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Open Accessibility Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            HStack {
+                Button("Start display") { Task { await model.displayHost.start() } }
+                Button("Stop") { model.displayHost.stop() }
             }
             Divider()
             Text("Supports Apple Music and Spotify")

@@ -116,6 +116,7 @@ class MainActivity : Activity() {
 
     private lateinit var views: List<View>
     private lateinit var dock: LinearLayout
+    private lateinit var displayPanel: FrameDisplayPanel
     private val navIcons = mutableListOf<ImageView>()
     private var section = 0
 
@@ -265,10 +266,17 @@ class MainActivity : Activity() {
         val content = FrameLayout(this)
         root.addView(content, FrameLayout.LayoutParams(-1, -1))
 
-        views = listOf(buildHome(), buildApps(), buildMedia(), buildSettings())
+        displayPanel = FrameDisplayPanel(this)
+        displayPanel.onImmersiveModeChanged = { immersive ->
+            if (::dock.isInitialized && section == 3) {
+                dock.visibility = if (immersive) View.GONE else View.VISIBLE
+            }
+        }
+        views = listOf(buildHome(), buildApps(), buildMedia(), displayPanel, buildSettings())
         views.forEach { content.addView(it, FrameLayout.LayoutParams(-1, -1)) }
 
         dock = buildDock()
+        updateDisplayNavigationVisibility()
         root.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             .apply { topMargin = dp(20) })
         setContentView(root)
@@ -277,7 +285,14 @@ class MainActivity : Activity() {
 
         onBackInvokedDispatcher.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_DEFAULT
-        ) { show(0) }
+        ) {
+            if (section == 3 && displayPanel.isConnected) {
+                if (dock.visibility != View.VISIBLE) dock.visibility = View.VISIBLE
+                else show(0)
+            } else {
+                show(0)
+            }
+        }
 
         if (checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.READ_MEDIA_IMAGES), 1)
@@ -315,6 +330,11 @@ class MainActivity : Activity() {
         h.removeCallbacks(tick)
     }
 
+    override fun onDestroy() {
+        if (::displayPanel.isInitialized) displayPanel.dispose()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) show(0)
@@ -337,7 +357,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
             elevation = dp(8).toFloat()
         }
-        val icons = listOf(R.drawable.ic_home, R.drawable.ic_apps, R.drawable.ic_media, R.drawable.ic_settings)
+        val icons = listOf(R.drawable.ic_home, R.drawable.ic_apps, R.drawable.ic_media, R.drawable.ic_display, R.drawable.ic_settings)
         icons.forEachIndexed { i, res ->
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -357,6 +377,9 @@ class MainActivity : Activity() {
     }
 
     private fun show(i: Int) {
+        if (i == 3 && !prefs.getBoolean("show_mac_display", true)) return
+        val previousSection = section
+        if (previousSection == 3 && i != 3) displayPanel.onHidden()
         section = i
         views.forEachIndexed { j, v -> v.visibility = if (j == i) View.VISIBLE else View.GONE }
         navIcons.forEachIndexed { j, img ->
@@ -368,6 +391,13 @@ class MainActivity : Activity() {
         }
         dock.visibility = View.VISIBLE
         if (i == 2) { connectMedia(); renderMedia(); syncVolume() }
+        if (i == 3) displayPanel.onShown()
+    }
+
+    private fun updateDisplayNavigationVisibility() {
+        navIcons.getOrNull(3)?.parent?.let { parent ->
+            (parent as? View)?.visibility = if (prefs.getBoolean("show_mac_display", true)) View.VISIBLE else View.GONE
+        }
     }
 
     // ---------- HOME ----------
@@ -689,7 +719,7 @@ class MainActivity : Activity() {
         }
         volRow.addView(icon(R.drawable.ic_vol_down, 40, 0x99FFFFFF.toInt()))
         vol = Bar(this) { f, _ ->
-            if (currentMacPlayback() != null) {
+            if (shouldControlMacAudio()) {
                 queueMacVolume(f)
             } else {
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -771,7 +801,7 @@ class MainActivity : Activity() {
             art.setImageBitmap(macArtwork)
             applyArtColors(macArtwork)
             playIcon.setImageResource(if (mac.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            if (!vol.dragging) vol.fraction = mac.volume / 100f
+            if (!vol.dragging) syncVolume()
             updateProgress()
             return
         }
@@ -843,10 +873,13 @@ class MainActivity : Activity() {
         return remote.takeUnless { androidPlaying && !it.isPlaying }
     }
 
+    private fun shouldControlMacAudio(): Boolean =
+        prefs.getBoolean("mac_audio", true) && currentMacPlayback() != null
+
     private fun macConnectionSummary(): String = prefs.getString("mac_host", null)
         ?.takeIf { it.isNotBlank() }
         ?.let { "Paired with $it" }
-        ?: "Connect Apple Music or Spotify from your Mac over Wi-Fi"
+        ?: "Enter the Mac address and pairing code"
 
     private fun editMacConnection() {
         val form = LinearLayout(this).apply {
@@ -867,8 +900,8 @@ class MainActivity : Activity() {
         form.addView(host)
         form.addView(token)
         AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-            .setTitle("Connect Mac Now Playing")
-            .setMessage("Build and open the Frame Mac bridge on your Mac, then copy its address and token here. Keep both devices on the same Wi-Fi.")
+            .setTitle("Mac companion connection")
+            .setMessage("Copy the address and pairing code from the Frame Mac companion menu bar. Keep both devices on the same Wi-Fi. This connection supports Mac music controls and the virtual display.")
             .setView(form)
             .setPositiveButton("Connect") { _, _ ->
                 val address = host.text.toString().trim()
@@ -1075,7 +1108,7 @@ class MainActivity : Activity() {
         pendingMacVolume = fraction.coerceIn(0f, 1f)
         macVolumeUpdate?.let(h::removeCallbacks)
         val update = Runnable {
-            if (currentMacPlayback() != null) {
+            if (shouldControlMacAudio()) {
                 sendMacCommand("volume", volumePercent = (pendingMacVolume * 100).roundToInt())
             }
         }
@@ -1084,7 +1117,7 @@ class MainActivity : Activity() {
     }
 
     private fun syncVolume() {
-        currentMacPlayback()?.let {
+        (currentMacPlayback()?.takeIf { prefs.getBoolean("mac_audio", true) })?.let {
             if (!vol.dragging) vol.fraction = it.volume / 100f
             return
         }
@@ -1107,8 +1140,51 @@ class MainActivity : Activity() {
 
         add(card("Choose apps", "Pick what shows on the Apps tab", cPrimaryContainer, cOnPrimaryContainer) { editApps() })
         add(card("Add web app", "Add a website shortcut to Apps", cSurfaceHigh, cOnSurface) { addWebApp() })
-        macConnectionCard = card("Connect Mac Now Playing", macConnectionSummary(), cSurfaceHigh, cOnSurface) { editMacConnection() }
+        add(card("Mac companion help", "Pairing, permissions and display setup", cSurfaceHigh, cOnSurface) {
+            AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Mac companion help")
+                .setMessage("1. Install and open the Frame Mac companion on your Mac.\n\n2. Tap Mac connection below and enter the address and pairing code shown in the Mac companion menu bar. Keep both devices on the same Wi-Fi.\n\n3. Mac music controls use this connection. To use the virtual display, allow Screen Recording and Accessibility access on the Mac, then open the display tab and tap Connect to Mac.\n\nTurn off Show display below if you don’t need the virtual monitor tab.")
+                .setPositiveButton("OK", null)
+                .show()
+        })
+        macConnectionCard = card("Mac connection", macConnectionSummary(), cSurfaceHigh, cOnSurface) { editMacConnection() }
         add(macConnectionCard!!)
+        fun macSwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit): View {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(24), dp(16), dp(16), dp(16)); background = ripple(cSurfaceHigh, 24)
+            }
+            val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(this).apply {
+                text = title; textSize = 18f; typeface = medium; setTextColor(cOnSurface)
+            })
+            labels.addView(TextView(this).apply {
+                text = subtitle; textSize = 14f; setTextColor(cOnSurfaceVar)
+            })
+            row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(Switch(this).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, enabled -> onChange(enabled) }
+            })
+            return row
+        }
+        add(macSwitchRow(
+            "Mac audio",
+            "Use the player volume control for Mac audio",
+            prefs.getBoolean("mac_audio", true)
+        ) { enabled ->
+            prefs.edit().putBoolean("mac_audio", enabled).apply()
+            syncVolume()
+        })
+        add(macSwitchRow(
+            "Show display",
+            "Show the virtual monitor tab in navigation",
+            prefs.getBoolean("show_mac_display", true)
+        ) { enabled ->
+            prefs.edit().putBoolean("show_mac_display", enabled).apply()
+            updateDisplayNavigationVisibility()
+            if (!enabled && section == 3) show(0)
+        })
         val clockRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(24), dp(8), dp(16), dp(8)); background = ripple(cSurfaceHigh, 24)

@@ -811,6 +811,8 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, enabled ->
                 prefs.edit().putBoolean("show_weather", enabled).apply()
                 homeWeatherCard.visibility = if (enabled) View.VISIBLE else View.GONE
+                homeLiveLayoutParams.bottomMargin = dp(if (enabled) 200 else 84)
+                liveCard.layoutParams = homeLiveLayoutParams
                 if (enabled) refreshWeather() else weatherRequestId++
             }
         })

@@ -33,6 +33,24 @@ The minimum Android version is API 24 (Android 7.0). Gradle downloads the Androi
 
 Frame does not require an account or an API key.
 
+## Screenshots
+
+### Home
+
+![Frame home screen](images/home.png)
+
+### Apps
+
+![Frame apps screen](images/apps.png)
+
+### Media player
+
+![Frame media player](images/media.png)
+
+### Settings
+
+![Frame settings screen](images/settings.png)
+
 ## License
 
 Frame is available under the MIT License. See [LICENSE](LICENSE).

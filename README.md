@@ -17,6 +17,10 @@ Frame is an independent project and is not affiliated with or endorsed by Amazon
 - User-added web app shortcuts that open in a full-screen WebView. Web app icons use the site's `/favicon.ico` when available, with an optional uploaded image.
 - Optional 12-hour clock display and a setting to show or hide the weather card.
 
+## Roadmap
+
+- Home Assistant integration.
+
 ## Prerequisites
 
 - Android 7.0 (API 24) or later for Frame; the virtual display receiver requires Android 8.0 (API 26) or later.
@@ -67,6 +71,10 @@ Frame does not require an account or an API key.
 ### Settings
 
 ![Frame settings screen](images/settings.png)
+
+### Mac display
+
+![Frame Mac display screen](images/mac-display.jpg)
 
 ## Acknowledgements
 

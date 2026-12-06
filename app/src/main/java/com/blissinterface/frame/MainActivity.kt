@@ -219,6 +219,16 @@ class MainActivity : Activity() {
         return c
     }
 
+    private fun updateHomeLivePosition(weatherVisible: Boolean) {
+        val weatherParams = homeWeatherCard.layoutParams as FrameLayout.LayoutParams
+        homeLiveLayoutParams.bottomMargin = if (weatherVisible) {
+            weatherParams.bottomMargin + homeWeatherCard.height + dp(16)
+        } else {
+            dp(84)
+        }
+        liveCard.layoutParams = homeLiveLayoutParams
+    }
+
     // ---------- lifecycle ----------
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -387,6 +397,11 @@ class MainActivity : Activity() {
         f.addView(homeWeatherCard)
         homeLiveLayoutParams = FrameLayout.LayoutParams(dp(300), -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(56); bottomMargin = dp(if (prefs.getBoolean("show_weather", true)) 200 else 84) }
         f.addView(live, homeLiveLayoutParams)
+        homeWeatherCard.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (top != oldTop || bottom != oldBottom) {
+                updateHomeLivePosition(prefs.getBoolean("show_weather", true))
+            }
+        }
         refreshWeather()
         renderLiveActivity()
         homeHint = TextView(this).apply {
@@ -811,8 +826,11 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, enabled ->
                 prefs.edit().putBoolean("show_weather", enabled).apply()
                 homeWeatherCard.visibility = if (enabled) View.VISIBLE else View.GONE
-                homeLiveLayoutParams.bottomMargin = dp(if (enabled) 200 else 84)
-                liveCard.layoutParams = homeLiveLayoutParams
+                if (enabled) {
+                    homeWeatherCard.post { updateHomeLivePosition(true) }
+                } else {
+                    updateHomeLivePosition(false)
+                }
                 if (enabled) refreshWeather() else weatherRequestId++
             }
         })

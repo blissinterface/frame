@@ -68,6 +68,10 @@ Frame does not require an account or an API key.
 
 ![Frame settings screen](images/settings.png)
 
+## Acknowledgements
+
+Frame includes and adapts Android protocol, codec, and utility code, plus the macOS virtual display and streaming pipeline, from [SideScreen](https://github.com/tranvuongquocdat/SideScreen) (Copyright (c) 2025 Side Screen), licensed under the MIT License. See [`third_party/sidescreen/NOTICE.md`](third_party/sidescreen/NOTICE.md) and [`third_party/sidescreen/LICENSE`](third_party/sidescreen/LICENSE) for attribution and license details.
+
 ## License
 
 Frame is available under the MIT License. See [LICENSE](LICENSE).

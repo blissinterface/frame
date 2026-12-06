@@ -158,12 +158,40 @@ class MainActivity : Activity() {
     private lateinit var playIcon: ImageView
     private var controller: MediaController? = null
     private var mediaError: String? = null
+    private var macPlayback: MacPlayback? = null
+    private var macArtwork: Bitmap? = null
+    private var macPlaybackUpdatedAt = 0L
+    private var lastMacPollAt = 0L
+    private var macRequestRunning = false
+    private var macConnectionCard: View? = null
+    private var pendingMacVolume = 0f
+    private var macVolumeUpdate: Runnable? = null
+
+    private data class MacPlayback(
+        val source: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val artworkKey: String,
+        val durationMs: Long,
+        val positionMs: Long,
+        val isPlaying: Boolean,
+        val volume: Int
+    )
 
     private val slide = object : Runnable {
         override fun run() { nextPhoto(); h.postDelayed(this, 20000) }
     }
     private val tick = object : Runnable {
-        override fun run() { updateProgress(); renderLiveActivity(); updateClockDisplay(); h.postDelayed(this, 1000) }
+        override fun run() {
+            pollMacPlayback()
+            if (macPlayback != null && SystemClock.elapsedRealtime() - macPlaybackUpdatedAt > 5_000L) {
+                macPlayback = null
+                macPlaybackUpdatedAt = 0L
+                renderMedia()
+            }
+            updateProgress(); renderLiveActivity(); updateClockDisplay(); h.postDelayed(this, 1000)
+        }
     }
     private val mediaCb = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = renderMedia()
@@ -219,6 +247,16 @@ class MainActivity : Activity() {
         return c
     }
 
+    private fun updateHomeLivePosition(weatherVisible: Boolean) {
+        val weatherParams = homeWeatherCard.layoutParams as FrameLayout.LayoutParams
+        homeLiveLayoutParams.bottomMargin = if (weatherVisible) {
+            weatherParams.bottomMargin + homeWeatherCard.height + dp(16)
+        } else {
+            dp(84)
+        }
+        liveCard.layoutParams = homeLiveLayoutParams
+    }
+
     // ---------- lifecycle ----------
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -263,6 +301,7 @@ class MainActivity : Activity() {
         h.removeCallbacks(slide); h.postDelayed(slide, 20000)
         h.removeCallbacks(tick); h.post(tick)
         connectMedia()
+        pollMacPlayback(force = true)
         refreshApps()
         renderLiveActivity()
         refreshWeather()
@@ -375,9 +414,9 @@ class MainActivity : Activity() {
         liveTitle = TextView(this).apply { textSize = 14f; typeface = medium; setTextColor(Color.WHITE); maxLines = 1 }
         liveArtist = TextView(this).apply { textSize = 12f; setTextColor(0xBFFFFFFF.toInt()); maxLines = 1 }
         liveTexts.addView(liveTitle); liveTexts.addView(liveArtist); live.addView(liveTexts, LinearLayout.LayoutParams(dp(180), -2))
-        livePlay = icon(R.drawable.ic_play, 40, Color.WHITE) { controller?.let { c -> if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play() } }
+        livePlay = icon(R.drawable.ic_play, 40, Color.WHITE) { sendMediaCommand("playPause") }
         live.addView(livePlay); liveCard = live
-        val weatherCard = card("Weather", "Set a location in Settings", 0x66333F50, Color.WHITE) { show(3) } as LinearLayout
+        val weatherCard = card("Weather", "Set a location in Settings", 0x66333F50, Color.WHITE) { openPixelWeather() } as LinearLayout
         homeWeatherCard = weatherCard
         homeWeatherSummary = weatherCard.getChildAt(1) as TextView
         homeWeatherSummary.maxLines = 2
@@ -387,6 +426,11 @@ class MainActivity : Activity() {
         f.addView(homeWeatherCard)
         homeLiveLayoutParams = FrameLayout.LayoutParams(dp(300), -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(56); bottomMargin = dp(if (prefs.getBoolean("show_weather", true)) 200 else 84) }
         f.addView(live, homeLiveLayoutParams)
+        homeWeatherCard.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (top != oldTop || bottom != oldBottom) {
+                updateHomeLivePosition(prefs.getBoolean("show_weather", true))
+            }
+        }
         refreshWeather()
         renderLiveActivity()
         homeHint = TextView(this).apply {
@@ -602,8 +646,10 @@ class MainActivity : Activity() {
 
         seek = Bar(this) { f, done ->
             if (done) {
-                val dur = controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-                if (dur > 0) controller?.transportControls?.seekTo((f * dur).toLong())
+                val mac = currentMacPlayback()
+                val dur = mac?.durationMs ?: (controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+                if (dur > 0 && mac != null) sendMacCommand("seek", (f * dur).toLong())
+                else if (dur > 0) controller?.transportControls?.seekTo((f * dur).toLong())
             }
         }
         rightCol.addView(seek, LinearLayout.LayoutParams(-1, dp(28)).apply { topMargin = dp(28) })
@@ -628,15 +674,12 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
-        slot(icon(R.drawable.ic_prev, 72, Color.WHITE) { controller?.transportControls?.skipToPrevious() })
+        slot(icon(R.drawable.ic_prev, 72, Color.WHITE) { sendMediaCommand("previous") })
         playIcon = icon(R.drawable.ic_play, 104, Color.WHITE) {
-            controller?.let { c ->
-                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
-                else c.transportControls.play()
-            }
+            sendMediaCommand("playPause")
         }
         slot(playIcon)
-        slot(icon(R.drawable.ic_next, 72, Color.WHITE) { controller?.transportControls?.skipToNext() })
+        slot(icon(R.drawable.ic_next, 72, Color.WHITE) { sendMediaCommand("next") })
         rightCol.addView(controls, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
 
         // volume
@@ -646,8 +689,12 @@ class MainActivity : Activity() {
         }
         volRow.addView(icon(R.drawable.ic_vol_down, 40, 0x99FFFFFF.toInt()))
         vol = Bar(this) { f, _ ->
-            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (f * max).roundToInt(), 0)
+            if (currentMacPlayback() != null) {
+                queueMacVolume(f)
+            } else {
+                val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, (f * max).roundToInt(), 0)
+            }
         }
         volRow.addView(vol, LinearLayout.LayoutParams(0, dp(28), 1f).apply { marginStart = dp(8); marginEnd = dp(8) })
         volRow.addView(icon(R.drawable.ic_vol_up, 40, 0x99FFFFFF.toInt()))
@@ -717,6 +764,17 @@ class MainActivity : Activity() {
     }
 
     private fun renderMedia() {
+        val mac = currentMacPlayback()
+        if (mac != null) {
+            mTitle.text = mac.title
+            mArtist.text = listOf(mac.artist, mac.album).filter { it.isNotBlank() }.joinToString(" · ")
+            art.setImageBitmap(macArtwork)
+            applyArtColors(macArtwork)
+            playIcon.setImageResource(if (mac.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            if (!vol.dragging) vol.fraction = mac.volume / 100f
+            updateProgress()
+            return
+        }
         val c = controller
         if (c == null) {
             mTitle.text = mediaError ?: "Nothing playing"
@@ -745,6 +803,21 @@ class MainActivity : Activity() {
     }
 
     private fun updateProgress() {
+        val mac = currentMacPlayback()
+        if (mac != null) {
+            val duration = mac.durationMs
+            val elapsedMs = mac.positionMs + if (mac.isPlaying) SystemClock.elapsedRealtime() - macPlaybackUpdatedAt else 0L
+            val position = elapsedMs.coerceIn(0L, duration.coerceAtLeast(0L))
+            if (duration > 0) {
+                if (!seek.dragging) seek.fraction = position / duration.toFloat()
+                elapsed.text = fmt(position)
+                remaining.text = "-" + fmt((duration - position).coerceAtLeast(0L))
+            } else {
+                elapsed.text = fmt(position)
+                remaining.text = ""
+            }
+            return
+        }
         val c = controller ?: return
         val st = c.playbackState ?: return
         val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
@@ -763,7 +836,258 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun currentMacPlayback(): MacPlayback? {
+        if (SystemClock.elapsedRealtime() - macPlaybackUpdatedAt > 5_000L) return null
+        val remote = macPlayback?.takeIf { it.title.isNotBlank() } ?: return null
+        val androidPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
+        return remote.takeUnless { androidPlaying && !it.isPlaying }
+    }
+
+    private fun macConnectionSummary(): String = prefs.getString("mac_host", null)
+        ?.takeIf { it.isNotBlank() }
+        ?.let { "Paired with $it" }
+        ?: "Connect Apple Music or Spotify from your Mac over Wi-Fi"
+
+    private fun editMacConnection() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        val host = android.widget.EditText(this).apply {
+            hint = "Mac address (for example, MacBook.local:49780)"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setText(prefs.getString("mac_host", ""))
+        }
+        val token = android.widget.EditText(this).apply {
+            hint = "Pairing token from the Mac menu bar"
+            setSingleLine(true)
+            setText(prefs.getString("mac_token", ""))
+        }
+        form.addView(host)
+        form.addView(token)
+        AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+            .setTitle("Connect Mac Now Playing")
+            .setMessage("Build and open the Frame Mac bridge on your Mac, then copy its address and token here. Keep both devices on the same Wi-Fi.")
+            .setView(form)
+            .setPositiveButton("Connect") { _, _ ->
+                val address = host.text.toString().trim()
+                val pairingToken = token.text.toString().trim()
+                if (address.isNotEmpty() && pairingToken.isNotEmpty()) {
+                    prefs.edit().putString("mac_host", address).putString("mac_token", pairingToken).apply()
+                    (macConnectionCard as? LinearLayout)?.let {
+                        (it.getChildAt(1) as? TextView)?.text = "Connecting to $address…"
+                    }
+                    macPlayback = null
+                    macPlaybackUpdatedAt = 0L
+                    if (android.os.Build.VERSION.SDK_INT >= 37 &&
+                        checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 37)
+                    }
+                    pollMacPlayback(force = true)
+                }
+            }
+            .setNeutralButton("Disconnect") { _, _ ->
+                prefs.edit().remove("mac_host").remove("mac_token").apply()
+                (macConnectionCard as? LinearLayout)?.let {
+                    (it.getChildAt(1) as? TextView)?.text = macConnectionSummary()
+                }
+                macPlayback = null
+                macPlaybackUpdatedAt = 0L
+                renderMedia()
+                renderLiveActivity()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun macEndpoint(path: String): URL? {
+        val configured = prefs.getString("mac_host", null)?.trim().orEmpty()
+        if (configured.isBlank()) return null
+        val host = configured.removePrefix("http://").removePrefix("https://")
+            .substringBefore('/').removeSuffix(":49780")
+        if (host.isBlank() || host.any { it.isWhitespace() || it == ':' }) return null
+        return try { URL("http://$host:49780$path") } catch (_: Exception) { null }
+    }
+
+    private fun pollMacPlayback(force: Boolean = false) {
+        if (macRequestRunning) return
+        val configuredHost = prefs.getString("mac_host", null)?.trim().orEmpty()
+        val endpoint = macEndpoint("/now-playing") ?: return
+        val pairingToken = prefs.getString("mac_token", null)?.takeIf { it.isNotBlank() } ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastMacPollAt < 1_500L) return
+        lastMacPollAt = now
+        macRequestRunning = true
+        Thread {
+            var reachedMac = false
+            var connectionIssue = "Can't reach Mac · check helper and Wi-Fi"
+            val result = try {
+                val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 900
+                    readTimeout = 900
+                    requestMethod = "GET"
+                    setRequestProperty("Authorization", "Bearer $pairingToken")
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                try {
+                    val responseCode = connection.responseCode
+                    if (responseCode == 401) {
+                        connectionIssue = "Mac rejected the pairing token"
+                        throw IllegalStateException("Pairing token rejected")
+                    }
+                    if (responseCode !in 200..299) {
+                        connectionIssue = "Mac bridge returned HTTP $responseCode"
+                        throw IllegalStateException("Mac bridge request failed")
+                    }
+                    reachedMac = true
+                    val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    MacPlayback(
+                        source = json.optString("source", "Mac"),
+                        title = json.optString("title"),
+                        artist = json.optString("artist"),
+                        album = json.optString("album"),
+                        artworkKey = json.optString("artworkKey"),
+                        durationMs = json.optLong("durationMs").coerceAtLeast(0L),
+                        positionMs = json.optLong("positionMs").coerceAtLeast(0L),
+                        isPlaying = json.optBoolean("isPlaying"),
+                        volume = json.optInt("volume", 0).coerceIn(0, 100)
+                    )
+                } finally { connection.disconnect() }
+            } catch (error: Exception) {
+                if (!reachedMac && connectionIssue.startsWith("Can't reach")) {
+                    connectionIssue = when (error) {
+                        is java.net.UnknownHostException -> "Mac address not found · check its .local name"
+                        is java.net.ConnectException -> "Mac not reachable · check Wi-Fi and firewall"
+                        is SecurityException -> "Allow local network access for Frame"
+                        else -> "Connection failed · ${error.message?.take(48) ?: "check Wi-Fi"}"
+                    }
+                }
+                null
+            }
+            runOnUiThread {
+                macRequestRunning = false
+                if (prefs.getString("mac_host", null)?.trim() != configuredHost) return@runOnUiThread
+                (macConnectionCard as? LinearLayout)?.let {
+                    (it.getChildAt(1) as? TextView)?.text = when {
+                        !reachedMac -> connectionIssue
+                        result?.title?.isNotBlank() == true -> "Connected · ${result.source} playing"
+                        else -> "Connected to Mac · nothing playing"
+                    }
+                }
+                if (result != null) {
+                    val artworkChanged = macPlayback?.artworkKey != result.artworkKey
+                    macPlayback = result
+                    macPlaybackUpdatedAt = SystemClock.elapsedRealtime()
+                    if (artworkChanged) {
+                        macArtwork = null
+                        if (result.artworkKey.isNotBlank()) loadMacArtwork(result.artworkKey)
+                    }
+                    renderMedia()
+                    renderLiveActivity()
+                }
+            }
+        }.start()
+    }
+
+    private fun loadMacArtwork(requestedKey: String) {
+        val endpoint = macEndpoint("/artwork") ?: return
+        val pairingToken = prefs.getString("mac_token", null)?.takeIf { it.isNotBlank() } ?: return
+        Thread {
+            val bitmap = try {
+                val connection = (endpoint.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    requestMethod = "GET"
+                    setRequestProperty("Authorization", "Bearer $pairingToken")
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                try {
+                    if (connection.responseCode !in 200..299) return@Thread
+                    val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    if (json.optString("artworkKey") != requestedKey) return@Thread
+                    val bytes = android.util.Base64.decode(json.getString("image"), android.util.Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } finally { connection.disconnect() }
+            } catch (_: Exception) { null }
+            if (bitmap != null) runOnUiThread {
+                if (currentMacPlayback()?.artworkKey == requestedKey) {
+                    macArtwork = bitmap
+                    if (::art.isInitialized) {
+                        art.setImageBitmap(bitmap)
+                        applyArtColors(bitmap)
+                    }
+                    if (::liveArt.isInitialized) liveArt.setImageBitmap(bitmap)
+                }
+            }
+        }.start()
+    }
+
+    private fun sendMediaCommand(action: String) {
+        if (currentMacPlayback() != null) {
+            sendMacCommand(action)
+            return
+        }
+        val controls = controller?.transportControls ?: return
+        when (action) {
+            "playPause" -> if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING) controls.pause() else controls.play()
+            "previous" -> controls.skipToPrevious()
+            "next" -> controls.skipToNext()
+        }
+    }
+
+    private fun sendMacCommand(action: String, positionMs: Long? = null, volumePercent: Int? = null) {
+        val endpoint = macEndpoint("/command") ?: return
+        val pairingToken = prefs.getString("mac_token", null)?.takeIf { it.isNotBlank() } ?: return
+        if (action == "playPause") {
+            macPlayback?.let { current ->
+                macPlayback = current.copy(isPlaying = !current.isPlaying)
+                macPlaybackUpdatedAt = SystemClock.elapsedRealtime()
+                renderMedia()
+                renderLiveActivity()
+            }
+        }
+        Thread {
+            val connection = endpoint.openConnection() as? HttpURLConnection ?: return@Thread
+            try {
+                connection.connectTimeout = 900
+                connection.readTimeout = 900
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer $pairingToken")
+                connection.setRequestProperty("Content-Type", "application/json")
+                val payload = JSONObject().put("action", action).apply {
+                    put("source", currentMacPlayback()?.source ?: "")
+                    if (positionMs != null) put("positionMs", positionMs)
+                    if (volumePercent != null) put("volume", volumePercent)
+                }.toString().toByteArray(Charsets.UTF_8)
+                connection.outputStream.use { it.write(payload) }
+                val responseCode = connection.responseCode
+                if (responseCode in 200..299) runOnUiThread { pollMacPlayback(force = true) }
+            } catch (_: Exception) {
+                // The next metadata poll will naturally fall back to Android playback if disconnected.
+            } finally { connection.disconnect() }
+        }.start()
+    }
+
+    private fun queueMacVolume(fraction: Float) {
+        pendingMacVolume = fraction.coerceIn(0f, 1f)
+        macVolumeUpdate?.let(h::removeCallbacks)
+        val update = Runnable {
+            if (currentMacPlayback() != null) {
+                sendMacCommand("volume", volumePercent = (pendingMacVolume * 100).roundToInt())
+            }
+        }
+        macVolumeUpdate = update
+        h.postDelayed(update, if (vol.dragging) 120L else 0L)
+    }
+
     private fun syncVolume() {
+        currentMacPlayback()?.let {
+            if (!vol.dragging) vol.fraction = it.volume / 100f
+            return
+        }
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         if (max > 0 && !vol.dragging) vol.fraction = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
     }
@@ -783,6 +1107,8 @@ class MainActivity : Activity() {
 
         add(card("Choose apps", "Pick what shows on the Apps tab", cPrimaryContainer, cOnPrimaryContainer) { editApps() })
         add(card("Add web app", "Add a website shortcut to Apps", cSurfaceHigh, cOnSurface) { addWebApp() })
+        macConnectionCard = card("Connect Mac Now Playing", macConnectionSummary(), cSurfaceHigh, cOnSurface) { editMacConnection() }
+        add(macConnectionCard!!)
         val clockRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(24), dp(8), dp(16), dp(8)); background = ripple(cSurfaceHigh, 24)
@@ -811,8 +1137,11 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, enabled ->
                 prefs.edit().putBoolean("show_weather", enabled).apply()
                 homeWeatherCard.visibility = if (enabled) View.VISIBLE else View.GONE
-                homeLiveLayoutParams.bottomMargin = dp(if (enabled) 200 else 84)
-                liveCard.layoutParams = homeLiveLayoutParams
+                if (enabled) {
+                    homeWeatherCard.post { updateHomeLivePosition(true) }
+                } else {
+                    updateHomeLivePosition(false)
+                }
                 if (enabled) refreshWeather() else weatherRequestId++
             }
         })
@@ -982,6 +1311,15 @@ class MainActivity : Activity() {
 
     private fun renderLiveActivity() {
         if (!::liveTitle.isInitialized) return
+        val mac = currentMacPlayback()
+        if (mac != null) {
+            liveTitle.text = mac.title
+            liveArtist.text = listOf(mac.artist, mac.album).filter { it.isNotBlank() }.joinToString(" · ")
+            liveCard.visibility = View.VISIBLE
+            liveArt.setImageBitmap(macArtwork)
+            livePlay.setImageResource(if (mac.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            return
+        }
         val c = controller
         val metadata = c?.metadata
         val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
@@ -1072,6 +1410,15 @@ class MainActivity : Activity() {
         weatherSummary.text = "Choose a city"
         homeWeatherSummary.text = "Set a location in Settings"
         weatherRequestId++
+    }
+
+    private fun openPixelWeather() {
+        val intent = packageManager.getLaunchIntentForPackage("com.google.android.apps.weather")
+        if (intent != null) {
+            startActivity(intent)
+        } else {
+            android.widget.Toast.makeText(this, "Install Pixel Weather to open it here", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun editWeatherLocation() {

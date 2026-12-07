@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import ImageIO
 import Network
+import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -294,53 +295,122 @@ final class BridgeModel: ObservableObject {
 @main
 struct FrameNowPlayingApp: App {
     @StateObject private var model = BridgeModel()
+    @AppStorage("reverseScrolling") private var reverseScrolling = false
+
+    init() {
+        let loginService = SMAppService.mainApp
+        NSLog("Frame Companion login item status before registration: %@", String(describing: loginService.status))
+        if loginService.status == .notRegistered {
+            do {
+                try loginService.register()
+            } catch {
+                NSLog("Frame Companion login item registration failed: %@", error.localizedDescription)
+            }
+        }
+        NSLog("Frame Companion login item status after registration: %@", String(describing: loginService.status))
+    }
 
     var body: some Scene {
-        MenuBarExtra("Frame Companion", systemImage: "music.note") {
-            Text("Frame Companion")
-                .font(.headline)
-            Text(model.status)
-                .font(.caption)
-            Divider()
-            Text("Address")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(model.address)
-                .textSelection(.enabled)
-            Button("Copy address") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(model.address, forType: .string)
-            }
-            Text("Pairing token")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(model.token)
-                .textSelection(.enabled)
-            Button("Copy token") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(model.token, forType: .string)
-            }
-            Divider()
-            Text("Virtual display")
-                .font(.headline)
-            Text(model.displayHost.status)
-                .font(.caption)
-            Text(model.displayHost.touchStatus)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button("Open Accessibility Settings") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
+        MenuBarExtra("Frame Companion", systemImage: "macbook.and.ipad") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Label(model.status, systemImage: model.status.hasPrefix("Ready") ? "checkmark.circle.fill" : "circle.fill")
+                        .font(.callout)
+                        .foregroundStyle(model.status.hasPrefix("Ready") ? Color.green : Color.secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("Quit") { NSApplication.shared.terminate(nil) }
+                        .controlSize(.small)
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Connection")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(model.address)
+                            .font(.system(.callout, design: .monospaced))
+                            .lineLimit(1)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(model.address, forType: .string)
+                        }
+                        .controlSize(.small)
+                    }
+                    HStack(spacing: 8) {
+                        Text(model.token)
+                            .font(.system(size: 11, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(model.token, forType: .string)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Toggle(isOn: $reverseScrolling) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reverse scrolling")
+                        Text("Flip wheel and touch scroll direction")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .onChange(of: reverseScrolling) { value in
+                    model.displayHost.reverseScrolling = value
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Virtual display")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(model.displayHost.status)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Label(model.displayHost.touchStatus, systemImage: "hand.draw")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await model.displayHost.start() }
+                        } label: {
+                            Label("Start display", systemImage: "play.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        Button {
+                            model.displayHost.stop()
+                        } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                        }
+                        .controlSize(.small)
+                        Spacer(minLength: 0)
+                        Button("Accessibility…") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
-            HStack {
-                Button("Start display") { Task { await model.displayHost.start() } }
-                Button("Stop") { model.displayHost.stop() }
-            }
-            Divider()
-            Text("Supports Apple Music and Spotify")
-                .font(.caption2)
-            Button("Quit Frame Companion") { NSApplication.shared.terminate(nil) }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 14)
+            .frame(width: 330)
         }
         .menuBarExtraStyle(.window)
     }

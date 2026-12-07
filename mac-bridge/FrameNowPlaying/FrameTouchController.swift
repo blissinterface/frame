@@ -9,6 +9,7 @@ import Foundation
 final class FrameTouchController {
     var onPermissionRequired: (() -> Void)?
     var onPermissionGranted: (() -> Void)?
+    var reverseScrolling = false
 
     private enum Gesture: Equatable {
         case idle, pending, scrolling, longPressReady, dragging, twoFinger, pinching
@@ -24,6 +25,9 @@ final class FrameTouchController {
     private var previousTapPoint = CGPoint.zero
     private var initialPinchDistance: CGFloat = 0
     private var lastPinchDistance: CGFloat = 0
+    private var twoFingerStartTime: UInt64 = 0
+    private var twoFingerStartPoint = CGPoint.zero
+    private var twoFingerMoved = false
     private var longPress: DispatchWorkItem?
     private var promptedForAccessibility = false
 
@@ -169,6 +173,9 @@ final class FrameTouchController {
             gesture = .twoFinger
             initialPinchDistance = distance
             lastPinchDistance = distance
+            twoFingerStartTime = DispatchTime.now().uptimeNanoseconds
+            twoFingerStartPoint = midpoint
+            twoFingerMoved = false
             lastPoint = midpoint
         case 1:
             let pinchChange = abs(distance - initialPinchDistance)
@@ -184,11 +191,20 @@ final class FrameTouchController {
                 if amount != 0 { zoom(delta: amount, at: midpoint) }
                 lastPinchDistance = distance
             }
+            if pinchChange > 20 || hypot(midpoint.x - twoFingerStartPoint.x, midpoint.y - twoFingerStartPoint.y) > 15 {
+                twoFingerMoved = true
+            }
             lastPoint = midpoint
         case 2:
+            let elapsed = DispatchTime.now().uptimeNanoseconds - twoFingerStartTime
+            if !twoFingerMoved && elapsed < 300_000_000 {
+                rightClick(at: midpoint)
+            }
             gesture = .idle
             startPoint = .zero
             lastPoint = .zero
+            twoFingerStartPoint = .zero
+            twoFingerMoved = false
         default:
             break
         }
@@ -217,7 +233,8 @@ final class FrameTouchController {
     }
 
     private func scroll(dx: CGFloat, dy: CGFloat, at point: CGPoint) {
-        guard let event = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0) else { return }
+        let direction: CGFloat = reverseScrolling ? -1 : 1
+        guard let event = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 2, wheel1: Int32(dy * direction), wheel2: Int32(dx * direction), wheel3: 0) else { return }
         event.location = point
         event.post(tap: .cghidEventTap)
     }

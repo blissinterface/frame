@@ -14,6 +14,15 @@ final class FrameDisplayHost: ObservableObject {
     private var server: StreamingServer?
     private let touchController = FrameTouchController()
 
+    var reverseScrolling: Bool {
+        get { touchController.reverseScrolling }
+        set { touchController.reverseScrolling = newValue }
+    }
+
+    init() {
+        touchController.reverseScrolling = UserDefaults.standard.bool(forKey: "reverseScrolling")
+    }
+
     var connectionInfo: [String: Any] {
         let connectionState = status.hasPrefix("Ready") ? "ready" : (status == "Stopped" ? "stopped" : "starting")
         return [
@@ -30,6 +39,14 @@ final class FrameDisplayHost: ObservableObject {
         status = "Starting virtual display…"
 
         do {
+            guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+                throw NSError(
+                    domain: "FrameDisplay",
+                    code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "Allow Screen Recording for Frame Companion in System Settings, then start the display again."]
+                )
+            }
+
             let manager = VirtualDisplayManager()
             try manager.createDisplay(width: 1920, height: 1200, refreshRate: 60, name: "Frame Display")
             display = manager
@@ -87,7 +104,7 @@ final class FrameDisplayHost: ObservableObject {
             }
 
             try await streamServer.start()
-            screenCapture.startStreaming(to: streamServer, bitrateMbps: 60, quality: "high", frameRate: 60)
+            screenCapture.startStreaming(to: streamServer, bitrateMbps: 30, quality: "high", frameRate: 60)
             status = "Ready · connect from Frame on port \(port)"
         } catch {
             status = "Could not start display: \(error.localizedDescription)"

@@ -235,7 +235,7 @@ class MainActivity : Activity() {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(28), dp(20), dp(28), dp(20))
-            background = ripple(color, 32)
+            background = ripple(color, 24)
             isClickable = true
             setOnClickListener { onClick() }
         }
@@ -354,7 +354,9 @@ class MainActivity : Activity() {
         val d = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = shape(0xE62B2930.toInt(), 40)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            clipChildren = false
+            clipToPadding = false
             elevation = dp(8).toFloat()
         }
         val icons = listOf(R.drawable.ic_home, R.drawable.ic_apps, R.drawable.ic_media, R.drawable.ic_display, R.drawable.ic_settings)
@@ -362,6 +364,8 @@ class MainActivity : Activity() {
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
                 setOnClickListener { show(i) }
             }
             val img = ImageView(this).apply {
@@ -384,7 +388,8 @@ class MainActivity : Activity() {
         views.forEachIndexed { j, v -> v.visibility = if (j == i) View.VISIBLE else View.GONE }
         navIcons.forEachIndexed { j, img ->
             val sel = j == i
-            img.background = if (sel) ripple(cPrimaryContainer, 18) else null
+            // Keep the selected tab highlight static; avoid the tap ripple animation.
+            img.background = if (sel) shape(cPrimaryContainer, 40) else null
             img.setColorFilter(if (sel) cOnPrimaryContainer else cOnSurfaceVar)
             val s = if (sel) 1.04f else 1f
             img.animate().scaleX(s).scaleY(s).setDuration(200).start()
@@ -586,7 +591,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setPadding(dp(12), dp(20), dp(12), dp(16))
-                background = ripple(cSurface, 28)
+                background = ripple(cSurface, 24)
                 isClickable = true
                 addView(ImageView(context).apply { setImageDrawable(ri.loadIcon(pm)) },
                     LinearLayout.LayoutParams(dp(72), dp(72)))
@@ -619,7 +624,7 @@ class MainActivity : Activity() {
                 val (name, url) = parts
                 val tile = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    setPadding(dp(12), dp(20), dp(12), dp(16)); background = ripple(cSurface, 28); isClickable = true
+                    setPadding(dp(12), dp(20), dp(12), dp(16)); background = ripple(cSurface, 24); isClickable = true
                     addView(createWebAppIcon(url, parts.getOrNull(2)), LinearLayout.LayoutParams(dp(72), dp(72)))
                     addView(TextView(context).apply { text = name; maxLines = 1; textSize = 15f; gravity = Gravity.CENTER; setTextColor(cOnSurface); setPadding(0, dp(10), 0, 0) })
                     setOnClickListener { openWebApp(name, url) }
@@ -1361,8 +1366,8 @@ class MainActivity : Activity() {
     private fun createWebAppIcon(url: String, customIcon: String?): ImageView {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            background = shape(cSurfaceHigh, 16)
-            round(this, 16)
+            background = shape(cSurfaceHigh, 24)
+            round(this, 24)
             tag = url
             setImageResource(R.drawable.ic_web)
             setColorFilter(cPrimary)

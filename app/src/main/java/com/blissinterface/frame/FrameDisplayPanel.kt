@@ -72,7 +72,7 @@ internal class FrameDisplayPanel(context: Context) : FrameLayout(context), Surfa
         }
         setupCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(0xFF211F26.toInt(), 28)
+            background = rounded(0xFF211F26.toInt(), 24)
             setPadding(dp(22), dp(22), dp(22), dp(22))
             addView(heading)
             addView(description)
